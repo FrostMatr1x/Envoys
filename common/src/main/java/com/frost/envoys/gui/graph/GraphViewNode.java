@@ -9,6 +9,7 @@ public class GraphViewNode {
     public static final int BASE_WIDTH = 160;
     public static final int BASE_HEIGHT = 64;
     public static final int EXPANDED_WIDTH = 260;
+    public static final int HEADER_HEIGHT = 20;
     private static final int PIN_ROW_HEIGHT = 14;
 
     public final String id;
