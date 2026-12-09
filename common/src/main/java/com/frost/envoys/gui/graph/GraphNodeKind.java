@@ -3,6 +3,8 @@ package com.frost.envoys.gui.graph;
 import com.frost.envoys.client.gui.script.ScriptNodeTypes;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 
 public enum GraphNodeKind {
     START(ScriptNodeTypes.START, 0xFF4CAF50, 1),
@@ -45,5 +47,46 @@ public enum GraphNodeKind {
 
     public Component display() {
         return ScriptNodeTypes.displayName(this.typeId);
+    }
+
+    public Item icon() {
+        return switch (this) {
+            case SAY -> Items.PAPER;
+            case WAIT -> Items.CLOCK;
+            case MOVE -> Items.LEATHER_BOOTS;
+            case LOOK_AT -> Items.COMPASS;
+            case COMMAND -> Items.COMMAND_BLOCK;
+            case TRADE -> Items.EMERALD;
+            case DIALOGUE -> Items.OAK_SIGN;
+            case RANDOM -> Items.ENDER_EYE;
+            case QUEST_START -> Items.WRITTEN_BOOK;
+            case QUEST_CHECK -> Items.SPYGLASS;
+            case QUEST_ADVANCE -> Items.ARROW;
+            case QUEST_COMPLETE -> Items.EXPERIENCE_BOTTLE;
+            case SAVE_POINT -> Items.ENDER_CHEST;
+            case LOAD_POINT -> Items.ENDER_PEARL;
+            case START -> Items.LIME_DYE;
+        };
+    }
+
+    public Component hint() {
+        String key = switch (this) {
+            case START -> "envoys.gui.graph.hint.start";
+            case SAY -> "envoys.gui.graph.hint.say";
+            case WAIT -> "envoys.gui.graph.hint.wait";
+            case MOVE -> "envoys.gui.graph.hint.move";
+            case LOOK_AT -> "envoys.gui.graph.hint.look_at";
+            case COMMAND -> "envoys.gui.graph.hint.command";
+            case TRADE -> "envoys.gui.graph.hint.trade";
+            case DIALOGUE -> "envoys.gui.graph.hint.dialogue_choice";
+            case RANDOM -> "envoys.gui.graph.hint.random_choice";
+            case QUEST_START -> "envoys.gui.graph.hint.quest_start";
+            case QUEST_CHECK -> "envoys.gui.graph.hint.quest_check";
+            case QUEST_ADVANCE -> "envoys.gui.graph.hint.quest_advance";
+            case QUEST_COMPLETE -> "envoys.gui.graph.hint.quest_complete";
+            case SAVE_POINT -> "envoys.gui.graph.hint.savepoint";
+            case LOAD_POINT -> "envoys.gui.graph.hint.loadpoint";
+        };
+        return Component.translatable(key);
     }
 }

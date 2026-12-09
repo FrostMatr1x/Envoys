@@ -1,9 +1,11 @@
 package com.frost.envoys.gui.graph;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -11,22 +13,23 @@ import com.frost.envoys.client.gui.script.GraphNode;
 import com.mojang.math.Axis;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import org.lwjgl.glfw.GLFW;
 
 public class GraphEditorScreen extends Screen {
 
-    private static final int DEFAULT_PANEL_WIDTH = 180;
-    private static final int MIN_PANEL_WIDTH = 140;
+    private static final int DEFAULT_PANEL_WIDTH = 200;
+    private static final int MIN_PANEL_WIDTH = 160;
     private static final int MAX_PANEL_WIDTH = 360;
     private static final int PANEL_RESIZE_GRAB = 3;
     private static final int MIN_CANVAS_WIDTH = 160;
@@ -34,53 +37,95 @@ public class GraphEditorScreen extends Screen {
     private static final int NODE_WIDTH = GraphViewNode.BASE_WIDTH;
     private static final int NODE_HEIGHT = GraphViewNode.BASE_HEIGHT;
 
-    private static final GraphNodeKind[] PALETTE_KINDS = Arrays.stream(GraphNodeKind.values())
-            .filter(kind -> kind != GraphNodeKind.START)
-            .toArray(GraphNodeKind[]::new);
-
     private static final double MIN_ZOOM = 0.1;
     private static final double MAX_ZOOM = 2.0;
     private static final double ZOOM_FACTOR = 1.15;
-    private static final double TEXT_LOD_ZOOM = 0.35;
+    private static final double TEXT_LOD_ZOOM = 0.30;
 
     private static final int GRID = 24;
-    private static final int PALETTE_ROW_HEIGHT = 22;
-    private static final int PALETTE_ROW_GAP = 6;
-    private static final int PALETTE_TOP = 36;
+    private static final int PALETTE_CARD_HEIGHT = 38;
+    private static final int PALETTE_CARD_GAP = 6;
+    private static final int GROUP_HEADER_HEIGHT = 18;
+    private static final int GROUP_HEADER_GAP = 4;
     private static final int PANEL_PADDING = 12;
-    private static final int PALETTE_STRIPE_WIDTH = 4;
-    private static final int PALETTE_BOTTOM_MARGIN = 44;
-    private static final int SCROLLBAR_WIDTH = 6;
-    private static final int SCROLLBAR_MARGIN = 8;
-    private static final int SCROLLBAR_THUMB_MIN = 24;
-    private static final int SCROLLBAR_RADIUS = 3;
-    private static final int SCROLLBAR_HIT_PADDING = 4;
+    private static final int TITLE_Y = 11;
+    private static final int HEADER_DIVIDER_Y = 23;
+    private static final int SEARCH_Y = 28;
+    private static final int SEARCH_HEIGHT = 16;
+    private static final int PALETTE_VIEW_TOP = 52;
+    private static final int PALETTE_STRIPE_WIDTH = 3;
+    private static final int PALETTE_BOTTOM_MARGIN = 52;
+    private static final int SCROLLBAR_WIDTH = 4;
+    private static final int SCROLLBAR_MARGIN = 6;
+    private static final int SCROLLBAR_THUMB_MIN = 20;
+    private static final int SCROLLBAR_RADIUS = 2;
+    private static final int SCROLLBAR_HIT_PADDING = 5;
 
     private static final int NODE_HEADER_HEIGHT = 20;
     private static final int NODE_PADDING = 8;
     private static final int NODE_ROW_HEIGHT = 22;
     private static final int NODE_FIELD_WIDTH = 168;
     private static final int NODE_CONTROL_SIZE = 16;
-    private static final double INLINE_EDIT_MIN_ZOOM = 0.75;
+    private static final int FIELD_FRAME_HEIGHT = 18;
+    private static final int FIELD_INSET_X = 4;
+    private static final int FIELD_INSET_Y = (FIELD_FRAME_HEIGHT - 8) / 2;
+    private static final double INLINE_EDIT_MIN_ZOOM = 0.45;
 
     private static final int CONTEXT_WIDTH = 132;
     private static final int CONTEXT_ITEM_HEIGHT = 20;
     private static final int CONTEXT_PADDING = 4;
 
     private static final double PIN_BASE_RADIUS = 4.0;
-    private static final double PIN_MIN_RADIUS = 1.5;
-    private static final double PIN_MAX_RADIUS = 5.0;
-    private static final double PIN_LOD_ZOOM = 0.25;
+    private static final double PIN_MIN_RADIUS = 3.0;
+    private static final double PIN_MAX_RADIUS = 4.0;
+    private static final double PIN_LOD_ZOOM = 0.18;
     private static final double PIN_HIT_RADIUS = 8.0;
     private static final double EDGE_HIT_RADIUS = 6.0;
     private static final int EDGE_SEGMENTS = 40;
     private static final int ARROW_LEN = 9;
     private static final int ARROW_HALF_WIDTH = 4;
+    private static final double ARROW_MIN_LEN = 5.0;
+    private static final double ARROW_MAX_LEN = 11.0;
+    private static final float ARROW_SUPERSAMPLE = 2.0F;
+
+    private static final List<PaletteGroup> PALETTE_GROUPS = List.of(
+            new PaletteGroup("envoys.gui.graph.group.dialogue",
+                    GraphNodeKind.SAY, GraphNodeKind.DIALOGUE, GraphNodeKind.TRADE),
+            new PaletteGroup("envoys.gui.graph.group.actions",
+                    GraphNodeKind.WAIT, GraphNodeKind.MOVE, GraphNodeKind.LOOK_AT, GraphNodeKind.COMMAND),
+            new PaletteGroup("envoys.gui.graph.group.logic",
+                    GraphNodeKind.RANDOM, GraphNodeKind.QUEST_START, GraphNodeKind.QUEST_CHECK,
+                    GraphNodeKind.QUEST_ADVANCE, GraphNodeKind.QUEST_COMPLETE,
+                    GraphNodeKind.SAVE_POINT, GraphNodeKind.LOAD_POINT));
+
+    private record PaletteGroup(String labelKey, GraphNodeKind... kinds) {
+    }
+
+    private record PaletteRow(GraphNodeKind kind, Component header) {
+        boolean isHeader() {
+            return this.kind == null;
+        }
+
+        int height() {
+            return isHeader() ? GROUP_HEADER_HEIGHT : PALETTE_CARD_HEIGHT;
+        }
+    }
 
     private static final int COLOR_EDGE = 0xFF8A8A8A;
     private static final int COLOR_EDGE_HOVER = 0xFF7FC8FF;
     private static final int COLOR_EDGE_PREVIEW = 0xCC7FC8FF;
     private static final int COLOR_EDGE_PREVIEW_VALID = 0xFF6FE06F;
+    private static final int COLOR_FOCUS = 0xFF7FC8FF;
+    private static final int COLOR_DANGER = 0xFFEF5350;
+    private static final int COLOR_SUCCESS = 0xFF66BB6A;
+    private static final int COLOR_PANEL_BG = 0xFF232323;
+    private static final int COLOR_PANEL_BORDER = 0xFF3C3C3C;
+    private static final int COLOR_CARD_BG = 0xFF2A2A2A;
+    private static final int COLOR_CONTROL_BG = 0xFF262626;
+    private static final int COLOR_CONTROL_BORDER = 0xFF3A3A3A;
+    private static final int COLOR_FIELD_BG = 0xFF1B1B1B;
+    private static final int COLOR_TEXT_DIM = 0xFF9A9A9A;
+    private static final int COLOR_TEXT = 0xFFE6E6E6;
 
     private final Screen parentScreen;
 
@@ -118,6 +163,8 @@ public class GraphEditorScreen extends Screen {
     private int panelWidth = DEFAULT_PANEL_WIDTH;
     private boolean resizingPanel;
     private Button exitButton;
+    private GraphEditBox searchBox;
+    private final Map<GraphNodeKind, ItemStack> paletteIcons = new EnumMap<>(GraphNodeKind.class);
 
     private GraphViewNode selectedNode;
 
@@ -150,9 +197,22 @@ public class GraphEditorScreen extends Screen {
             this.expandedTradeOffers.clear();
         }
 
-        this.exitButton = Button.builder(Component.translatable("envoys.gui.graph.exit"), button -> this.onClose())
-                .bounds(this.width - this.panelWidth + 15, this.height - 32, this.panelWidth - 30, 20).build();
+        this.searchBox = new GraphEditBox(this.font, 0, 0, 100, 8,
+                Component.translatable("envoys.gui.graph.search"));
+        this.searchBox.setHint(Component.translatable("envoys.gui.graph.search"));
+        this.searchBox.setBordered(false);
+        this.searchBox.setTextColor(COLOR_TEXT);
+        this.searchBox.setHitPadding(5, (SEARCH_HEIGHT - 8) / 2);
+        this.searchBox.setResponder(text -> {
+            this.paletteScroll = 0;
+            this.clampPaletteScroll();
+        });
+        this.addRenderableWidget(this.searchBox);
+
+        this.exitButton = new GraphFlatButton(0, 0, 100, 20,
+                Component.translatable("envoys.gui.graph.exit"), COLOR_DANGER, button -> this.onClose());
         this.addRenderableWidget(this.exitButton);
+        this.updatePanelWidgetBounds();
         this.clampPaletteScroll();
 
         if (this.selectedNode != null) {
@@ -252,6 +312,11 @@ public class GraphEditorScreen extends Screen {
         guiGraphics.pose().translate((float) this.worldToScreenX(node.x),
                 (float) this.worldToScreenY(node.y), 0.0F);
         guiGraphics.pose().scale((float) this.zoom, (float) this.zoom, 1.0F);
+        for (GuiEventListener widget : this.inlineWidgets) {
+            if (widget instanceof EditBox box) {
+                this.drawFieldFrame(guiGraphics, box, widget == this.inlineFocused);
+            }
+        }
         for (InlineLabel label : this.inlineLabels) {
             guiGraphics.drawString(this.font, label.text(), label.x(), label.y(), label.color(), false);
         }
@@ -267,25 +332,29 @@ public class GraphEditorScreen extends Screen {
         boolean hover = worldX >= node.x && worldX <= node.x + node.width
                 && worldY >= node.y && worldY <= node.y + node.height;
         boolean selected = node == this.selectedNode;
-        int border = selected ? 0xFF7FC8FF : (hover ? 0xFFAAAAAA : 0xFF555555);
+        int border = selected ? COLOR_FOCUS : (hover ? 0xFF8A8A8A : COLOR_PANEL_BORDER);
 
-        this.fillRoundedRect(guiGraphics, node.x, node.y, node.width, node.height, 4, 0xFF2A2A2A);
-        this.fillRoundedRect(guiGraphics, node.x, node.y, node.width, 20, 4, node.kind.color());
-        guiGraphics.renderOutline(node.x, node.y, node.width, node.height, border);
+        this.fillRoundedRect(guiGraphics, node.x + 3, node.y + 4, node.width, node.height, 5, 0x50000000);
+        this.fillPanelBox(guiGraphics, node.x, node.y, node.width, node.height, 5, 0xFF262626, border);
+        this.fillRoundedRect(guiGraphics, node.x + 1, node.y + 1, node.width - 2,
+                NODE_HEADER_HEIGHT - 1, 4, node.kind.color());
+        guiGraphics.fill(node.x + 1, node.y + NODE_HEADER_HEIGHT - 4, node.x + node.width - 1,
+                node.y + NODE_HEADER_HEIGHT, node.kind.color());
+        guiGraphics.fill(node.x + 1, node.y + NODE_HEADER_HEIGHT - 1, node.x + node.width - 1,
+                node.y + NODE_HEADER_HEIGHT, 0x40000000);
 
         if (this.zoom >= TEXT_LOD_ZOOM) {
-            guiGraphics.drawString(this.font, node.kind.display(), node.x + 8, node.y + 6, 0xFFFFFF, false);
+            Component idText = Component.literal(node.id);
+            int idWidth = this.font.width(idText);
+            int badgeWidth = idWidth + 8;
+            int badgeX = node.x + node.width - 6 - badgeWidth;
+            String title = this.trimToWidth(node.kind.display().getString(), badgeX - (node.x + 8) - 4);
+            guiGraphics.drawString(this.font, title, node.x + 8, node.y + 6, 0xFFFFFF, false);
+            this.fillPanelBox(guiGraphics, badgeX, node.y + 4, badgeWidth, 12, 3, 0xCC111111, 0xFF444444);
+            guiGraphics.drawString(this.font, idText, badgeX + 4, node.y + 6, COLOR_TEXT, false);
             if (selected && !node.expanded) {
                 guiGraphics.drawString(this.font, Component.translatable("envoys.gui.graph.inline.zoom_hint"),
-                        node.x + 8, node.y + NODE_HEADER_HEIGHT + 2, 0xFF9A9A9A, false);
-            } else if (node.expanded) {
-                Component idText = Component.literal(node.id);
-                int idWidth = this.font.width(idText);
-                guiGraphics.drawString(this.font, idText, node.x + node.width - 8 - idWidth,
-                        node.y + 6, 0xFF9A9A9A, false);
-            } else {
-                guiGraphics.drawString(this.font, node.id, node.x + 8, node.y + node.height - 14,
-                        0xFF9A9A9A, false);
+                        node.x + 8, node.y + NODE_HEADER_HEIGHT + 2, COLOR_TEXT_DIM, false);
             }
         }
     }
@@ -297,7 +366,8 @@ public class GraphEditorScreen extends Screen {
                 continue;
             }
             boolean hover = connection == hovered;
-            this.drawCurve(guiGraphics, curve, hover ? 3 : 2, hover ? COLOR_EDGE_HOVER : COLOR_EDGE);
+            this.drawCurve(guiGraphics, curve, this.connectionThickness(hover),
+                    hover ? COLOR_EDGE_HOVER : COLOR_EDGE);
         }
     }
 
@@ -340,18 +410,44 @@ public class GraphEditorScreen extends Screen {
         double x2 = validTarget ? this.inputPinScreenX(this.linkTargetNode) : mouseX;
         double y2 = validTarget ? this.inputPinScreenY(this.linkTargetNode) : mouseY;
         int color = validTarget ? COLOR_EDGE_PREVIEW_VALID : COLOR_EDGE_PREVIEW;
-        this.drawCurve(guiGraphics, Curve.between(x1, y1, x2, y2), 2, color);
+        this.drawCurve(guiGraphics, Curve.between(x1, y1, x2, y2, this.connectionControlOffset()),
+                this.connectionThickness(false), color);
+    }
+
+    private int connectionThickness(boolean hover) {
+        int max = hover ? 3 : 2;
+        int scaled = (int) Math.round(max * this.zoom);
+        return Math.max(1, Math.min(max, scaled));
+    }
+
+    private double connectionControlOffset() {
+        return clamp(36.0 * this.zoom, 6.0, 36.0);
     }
 
     private void renderPanel(GuiGraphics guiGraphics, int mouseX, int mouseY) {
         this.clampPaletteScroll();
 
         int panelX = this.panelLeft();
-        guiGraphics.fill(panelX, 0, this.width, this.height, 0xFF232323);
-        guiGraphics.fill(panelX, 0, panelX + 1, this.height, 0xFF3A3A3A);
+        for (int i = 1; i <= 6; i++) {
+            int alpha = 0x2A * (7 - i) / 6;
+            guiGraphics.fill(panelX - i, 0, panelX - i + 1, this.height, alpha << 24);
+        }
+        guiGraphics.fill(panelX, 0, this.width, this.height, COLOR_PANEL_BG);
+        guiGraphics.fill(panelX, 0, panelX + 1, this.height, COLOR_PANEL_BORDER);
 
-        guiGraphics.drawString(this.font, Component.translatable("envoys.gui.graph.palette"),
-                panelX + PANEL_PADDING, 12, 0xFFFFFF, false);
+        guiGraphics.fill(panelX + PANEL_PADDING, TITLE_Y - 1, panelX + PANEL_PADDING + 3, TITLE_Y + 11,
+                COLOR_FOCUS);
+        String title = this.trimToWidth(Component.translatable("envoys.gui.graph.palette").getString(),
+                this.panelWidth - 2 * PANEL_PADDING - 8);
+        guiGraphics.drawString(this.font, title, panelX + PANEL_PADDING + 8, TITLE_Y, 0xFFFFFF, false);
+        guiGraphics.fill(panelX + PANEL_PADDING, HEADER_DIVIDER_Y, this.width - PANEL_PADDING,
+                HEADER_DIVIDER_Y + 1, COLOR_CONTROL_BORDER);
+
+        if (this.searchBox != null) {
+            this.fillPanelBox(guiGraphics, this.searchBox.getX() - 5, this.searchBox.getY() - (SEARCH_HEIGHT - 8) / 2,
+                    this.searchBox.getWidth() + 10, SEARCH_HEIGHT, 3, COLOR_FIELD_BG,
+                    this.searchBox.isFocused() ? COLOR_FOCUS : COLOR_CONTROL_BORDER);
+        }
 
         int viewTop = this.paletteViewTop();
         int viewBottom = this.paletteViewBottom();
@@ -361,29 +457,80 @@ public class GraphEditorScreen extends Screen {
             return;
         }
 
+        List<PaletteRow> rows = this.paletteRows();
+        GraphNodeKind hoveredKind = this.paletteKindAt(mouseX, mouseY, rows);
         int rowX = panelX + PANEL_PADDING;
         int rowRight = this.paletteRowRight();
-        int hoveredRow = this.paletteRowAt(mouseX, mouseY);
-        GraphNodeKind[] kinds = PALETTE_KINDS;
 
         guiGraphics.enableScissor(panelX, viewTop, this.width, viewBottom);
-        for (int i = 0; i < kinds.length; i++) {
-            int rowY = PALETTE_TOP + i * (PALETTE_ROW_HEIGHT + PALETTE_ROW_GAP)
-                    - (int) Math.round(this.paletteScroll);
-            if (rowY + PALETTE_ROW_HEIGHT < viewTop || rowY > viewBottom) {
-                continue;
+        int rowY = viewTop - (int) Math.round(this.paletteScroll);
+        for (int i = 0; i < rows.size(); i++) {
+            PaletteRow row = rows.get(i);
+            int rowHeight = row.height();
+            if (row.isHeader()) {
+                boolean hasRoomBelow = rowY + rowHeight + GROUP_HEADER_GAP + 12 <= viewBottom;
+                if (hasRoomBelow) {
+                    String header = this.trimToWidth(row.header().getString(), rowRight - rowX - 4);
+                    guiGraphics.drawString(this.font, header, rowX + 2, rowY + (rowHeight - 8) / 2,
+                            0xFF8A8A8A, false);
+                }
+            } else if (rowY + rowHeight >= viewTop && rowY <= viewBottom) {
+                this.renderCard(guiGraphics, row.kind(), rowX, rowY, rowRight - rowX, rowHeight,
+                        row.kind() == hoveredKind);
             }
-            boolean hover = hoveredRow == i;
-            guiGraphics.fill(rowX, rowY, rowRight, rowY + PALETTE_ROW_HEIGHT,
-                    hover ? 0xFF3A3A3A : 0xFF2E2E2E);
-            guiGraphics.fill(rowX, rowY, rowX + PALETTE_STRIPE_WIDTH, rowY + PALETTE_ROW_HEIGHT,
-                    kinds[i].color());
-            guiGraphics.drawString(this.font, kinds[i].display(),
-                    rowX + PALETTE_STRIPE_WIDTH + 6, rowY + (PALETTE_ROW_HEIGHT - 8) / 2, 0xFFFFFF, false);
+            rowY += rowHeight;
+            if (i < rows.size() - 1) {
+                rowY += row.isHeader() ? GROUP_HEADER_GAP : PALETTE_CARD_GAP;
+            }
+        }
+        if (rows.isEmpty()) {
+            Component empty = Component.translatable("envoys.gui.graph.no_results");
+            int emptyWidth = this.font.width(empty);
+            guiGraphics.drawString(this.font, empty, panelX + (this.panelWidth - emptyWidth) / 2,
+                    viewTop + 16, 0xFF777777, false);
         }
         guiGraphics.disableScissor();
 
+        if (this.exitButton != null) {
+            guiGraphics.fill(panelX + PANEL_PADDING, this.exitButton.getY() - 9,
+                    this.width - PANEL_PADDING, this.exitButton.getY() - 8, COLOR_CONTROL_BORDER);
+        }
+
         this.renderScrollbar(guiGraphics, mouseX, mouseY, viewTop, viewBottom);
+    }
+
+    private void renderCard(GuiGraphics guiGraphics, GraphNodeKind kind, int x, int y, int width, int height,
+                            boolean hover) {
+        if (hover) {
+            x += 2;
+            width -= 2;
+        }
+        int background = hover ? blend(COLOR_CARD_BG, kind.color(), 0.18f) : COLOR_CARD_BG;
+        int border = hover ? kind.color() : COLOR_CONTROL_BORDER;
+        this.fillPanelBox(guiGraphics, x, y, width, height, 4, background, border);
+        guiGraphics.fill(x + 1, y + 1, x + 1 + PALETTE_STRIPE_WIDTH, y + height - 1, kind.color());
+        this.fillPanelBox(guiGraphics, x + 6, y + 10, 18, 18, 3, 0xFF1C1C1C, 0xFF333333);
+        guiGraphics.renderFakeItem(this.paletteIcon(kind), x + 7, y + 11);
+
+        int textX = x + 28;
+        int textWidth = Math.max(10, x + width - textX - 14);
+        String cardTitle = this.trimToWidth(kind.display().getString(), textWidth);
+        guiGraphics.drawString(this.font, cardTitle, textX, y + 7, 0xFFFFFFFF, false);
+
+        String hint = this.trimToWidth(kind.hint().getString(), (int) (textWidth / 0.8f));
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(textX, y + 21, 0);
+        guiGraphics.pose().scale(0.8f, 0.8f, 1.0f);
+        guiGraphics.drawString(this.font, hint, 0, 0, COLOR_TEXT_DIM, false);
+        guiGraphics.pose().popPose();
+
+        if (hover) {
+            guiGraphics.drawString(this.font, "+", x + width - 11, y + (height - 8) / 2, 0xFFBFBFBF, false);
+        }
+    }
+
+    private ItemStack paletteIcon(GraphNodeKind kind) {
+        return this.paletteIcons.computeIfAbsent(kind, k -> new ItemStack(k.icon()));
     }
 
     private void renderScrollbar(GuiGraphics guiGraphics, int mouseX, int mouseY, int viewTop, int viewBottom) {
@@ -405,8 +552,9 @@ public class GraphEditorScreen extends Screen {
         int thumbY = viewTop + (int) ((viewportHeight - thumbHeight) * (this.paletteScroll / maxScroll));
 
         int thumbColor = this.scrollbarDragging ? 0xFFB0B0B0
-                : (this.isOverScrollbarThumb(mouseX, mouseY) ? 0xFF8C8C8C : 0xFF5A5A5A);
-        this.fillRoundedRect(guiGraphics, trackX + 1, thumbY, SCROLLBAR_WIDTH - 2, thumbHeight, 2, thumbColor);
+                : (this.isOverScrollbarThumb(mouseX, mouseY) ? 0xFF8C8C8C : 0xFF555555);
+        this.fillRoundedRect(guiGraphics, trackX, thumbY, SCROLLBAR_WIDTH, thumbHeight,
+                SCROLLBAR_RADIUS, thumbColor);
 
         this.scrollbarThumbY = thumbY;
         this.scrollbarThumbHeight = thumbHeight;
@@ -440,7 +588,7 @@ public class GraphEditorScreen extends Screen {
         int pin = Math.max(0, Math.min(connection.fromPin, from.outputPinCount() - 1));
         return Curve.between(
                 this.outputPinScreenX(from), this.outputPinScreenY(from, pin),
-                this.inputPinScreenX(to), this.inputPinScreenY(to));
+                this.inputPinScreenX(to), this.inputPinScreenY(to), this.connectionControlOffset());
     }
 
     private void drawCurve(GuiGraphics guiGraphics, Curve curve, int thickness, int color) {
@@ -488,19 +636,38 @@ public class GraphEditorScreen extends Screen {
         dx /= length;
         dy /= length;
 
-        double half = ARROW_LEN / 2.0;
+        double half = this.arrowLength() / 2.0;
+        double halfWidth = this.arrowHalfWidth();
         double tipX = px + dx * half;
         double tipY = py + dy * half;
         double baseX = px - dx * half;
         double baseY = py - dy * half;
         double perpX = -dy;
         double perpY = dx;
-        double leftX = baseX + perpX * ARROW_HALF_WIDTH;
-        double leftY = baseY + perpY * ARROW_HALF_WIDTH;
-        double rightX = baseX - perpX * ARROW_HALF_WIDTH;
-        double rightY = baseY - perpY * ARROW_HALF_WIDTH;
+        double leftX = baseX + perpX * halfWidth;
+        double leftY = baseY + perpY * halfWidth;
+        double rightX = baseX - perpX * halfWidth;
+        double rightY = baseY - perpY * halfWidth;
 
-        this.fillTriangle(guiGraphics, tipX, tipY, leftX, leftY, rightX, rightY, color);
+        double centerX = (tipX + leftX + rightX) / 3.0;
+        double centerY = (tipY + leftY + rightY) / 3.0;
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(centerX, centerY, 0.0);
+        guiGraphics.pose().scale(1.0F / ARROW_SUPERSAMPLE, 1.0F / ARROW_SUPERSAMPLE, 1.0F);
+        this.fillTriangle(guiGraphics,
+                (tipX - centerX) * ARROW_SUPERSAMPLE, (tipY - centerY) * ARROW_SUPERSAMPLE,
+                (leftX - centerX) * ARROW_SUPERSAMPLE, (leftY - centerY) * ARROW_SUPERSAMPLE,
+                (rightX - centerX) * ARROW_SUPERSAMPLE, (rightY - centerY) * ARROW_SUPERSAMPLE,
+                color);
+        guiGraphics.pose().popPose();
+    }
+
+    private double arrowLength() {
+        return clamp(ARROW_LEN * this.zoom, ARROW_MIN_LEN, ARROW_MAX_LEN);
+    }
+
+    private double arrowHalfWidth() {
+        return this.arrowLength() * (ARROW_HALF_WIDTH / (double) ARROW_LEN);
     }
 
     private void fillTriangle(GuiGraphics guiGraphics, double x1, double y1, double x2, double y2,
@@ -556,16 +723,90 @@ public class GraphEditorScreen extends Screen {
     }
 
     private void fillRoundedRect(GuiGraphics guiGraphics, int x, int y, int width, int height, int radius, int color) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
         int r = Math.min(radius, Math.min(width, height) / 2);
-        guiGraphics.fill(x + r, y, x + width - r, y + height, color);
-        guiGraphics.fill(x, y + r, x + r, y + height - r, color);
-        guiGraphics.fill(x + width - r, y + r, x + width, y + height - r, color);
+        if (r <= 0) {
+            guiGraphics.fill(x, y, x + width, y + height, color);
+            return;
+        }
+        guiGraphics.fill(x, y + r, x + width, y + height - r, color);
+        for (int dy = 0; dy < r; dy++) {
+            int inset = roundedInset(r, dy);
+            guiGraphics.fill(x + inset, y + dy, x + width - inset, y + dy + 1, color);
+            guiGraphics.fill(x + inset, y + height - 1 - dy, x + width - inset, y + height - dy, color);
+        }
     }
 
-    private void fillCircle(GuiGraphics guiGraphics, int centerX, int centerY, int radius, int color) {
-        int radiusSq = radius * radius;
+    private static int roundedInset(int radius, int dy) {
+        double offset = dy + 0.5 - radius;
+        double limit = (double) radius * radius - offset * offset;
+        if (limit <= 0.0) {
+            return radius;
+        }
+        int inset = (int) Math.ceil(radius - 0.5 - Math.sqrt(limit));
+        return Math.max(0, Math.min(radius, inset));
+    }
+
+    private void fillPanelBox(GuiGraphics guiGraphics, int x, int y, int width, int height, int radius,
+                              int background, int border) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        this.fillRoundedRect(guiGraphics, x, y, width, height, radius, border);
+        this.fillRoundedRect(guiGraphics, x + 1, y + 1, width - 2, height - 2,
+                Math.max(1, radius - 1), background);
+    }
+
+    private void drawFieldFrame(GuiGraphics guiGraphics, EditBox box, boolean focused) {
+        int frameX = box.getX() - FIELD_INSET_X;
+        int frameY = box.getY() - FIELD_INSET_Y;
+        int frameWidth = box.getWidth() + 2 * FIELD_INSET_X;
+        this.fillPanelBox(guiGraphics, frameX, frameY, frameWidth, FIELD_FRAME_HEIGHT, 3, COLOR_FIELD_BG,
+                focused ? COLOR_FOCUS : COLOR_CONTROL_BORDER);
+    }
+
+    private String trimToWidth(String text, int maxWidth) {
+        if (text == null) {
+            return "";
+        }
+        if (maxWidth <= 0) {
+            return "";
+        }
+        if (this.font.width(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "...";
+        int limit = Math.max(0, maxWidth - this.font.width(ellipsis));
+        return this.font.plainSubstrByWidth(text, limit) + ellipsis;
+    }
+
+    private static int blend(int base, int accent, float amount) {
+        float t = (float) clamp(amount, 0.0f, 1.0f);
+        int ba = (base >>> 24) & 0xFF;
+        int br = (base >> 16) & 0xFF;
+        int bg = (base >> 8) & 0xFF;
+        int bb = base & 0xFF;
+        int aa = (accent >>> 24) & 0xFF;
+        int ar = (accent >> 16) & 0xFF;
+        int ag = (accent >> 8) & 0xFF;
+        int ab = accent & 0xFF;
+        int a = (int) (ba + (aa - ba) * t);
+        int r = (int) (br + (ar - br) * t);
+        int g = (int) (bg + (ag - bg) * t);
+        int b = (int) (bb + (ab - bb) * t);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private void fillDisc(GuiGraphics guiGraphics, int centerX, int centerY, int radius, int color) {
+        double radiusSq = (radius + 0.45) * (radius + 0.45);
         for (int dy = -radius; dy <= radius; dy++) {
-            int dx = (int) Math.sqrt(radiusSq - dy * dy);
+            double dxSq = radiusSq - dy * dy;
+            if (dxSq < 0) {
+                continue;
+            }
+            int dx = (int) Math.floor(Math.sqrt(dxSq));
             guiGraphics.fill(centerX - dx, centerY + dy, centerX + dx + 1, centerY + dy + 1, color);
         }
     }
@@ -573,8 +814,8 @@ public class GraphEditorScreen extends Screen {
     private void drawPin(GuiGraphics guiGraphics, double x, double y, int radius, int color) {
         int centerX = (int) Math.round(x);
         int centerY = (int) Math.round(y);
-        this.fillCircle(guiGraphics, centerX, centerY, radius, 0xFF1A1A1A);
-        this.fillCircle(guiGraphics, centerX, centerY, Math.max(1, radius - 1), color);
+        this.fillDisc(guiGraphics, centerX, centerY, radius, 0xFF1A1A1A);
+        this.fillDisc(guiGraphics, centerX, centerY, Math.max(1, radius - 1), color);
     }
 
     private int pinScreenRadius() {
@@ -590,16 +831,45 @@ public class GraphEditorScreen extends Screen {
     }
 
     private int paletteViewTop() {
-        return PALETTE_TOP;
+        return PALETTE_VIEW_TOP;
     }
 
     private int paletteViewBottom() {
         return this.height - PALETTE_BOTTOM_MARGIN;
     }
 
+    private List<PaletteRow> paletteRows() {
+        String query = this.searchBox == null ? "" : this.searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+        List<PaletteRow> rows = new ArrayList<>();
+        for (PaletteGroup group : PALETTE_GROUPS) {
+            List<GraphNodeKind> matches = new ArrayList<>();
+            for (GraphNodeKind kind : group.kinds()) {
+                if (query.isEmpty()
+                        || kind.display().getString().toLowerCase(Locale.ROOT).contains(query)) {
+                    matches.add(kind);
+                }
+            }
+            if (matches.isEmpty()) {
+                continue;
+            }
+            rows.add(new PaletteRow(null, Component.translatable(group.labelKey())));
+            for (GraphNodeKind kind : matches) {
+                rows.add(new PaletteRow(kind, null));
+            }
+        }
+        return rows;
+    }
+
     private int paletteContentHeight() {
-        int count = PALETTE_KINDS.length;
-        return count * PALETTE_ROW_HEIGHT + Math.max(0, count - 1) * PALETTE_ROW_GAP;
+        List<PaletteRow> rows = this.paletteRows();
+        int total = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            total += rows.get(i).height();
+            if (i < rows.size() - 1) {
+                total += rows.get(i).isHeader() ? GROUP_HEADER_GAP : PALETTE_CARD_GAP;
+            }
+        }
+        return total;
     }
 
     private double paletteMaxScroll() {
@@ -615,29 +885,37 @@ public class GraphEditorScreen extends Screen {
         this.paletteScroll = clamp(this.paletteScroll, 0.0, this.paletteMaxScroll());
     }
 
-    private int paletteRowAt(double mouseX, double mouseY) {
+    private GraphNodeKind paletteKindAt(double mouseX, double mouseY) {
+        return this.paletteKindAt(mouseX, mouseY, this.paletteRows());
+    }
+
+    private GraphNodeKind paletteKindAt(double mouseX, double mouseY, List<PaletteRow> rows) {
         if (!this.isOverPanel(mouseX, mouseY)) {
-            return -1;
+            return null;
         }
         int rowX = this.panelLeft() + PANEL_PADDING;
         int rowRight = this.paletteRowRight();
         if (mouseX < rowX || mouseX > rowRight) {
-            return -1;
+            return null;
         }
         int viewTop = this.paletteViewTop();
         int viewBottom = this.paletteViewBottom();
         if (mouseY < viewTop || mouseY >= viewBottom) {
-            return -1;
+            return null;
         }
-        GraphNodeKind[] kinds = PALETTE_KINDS;
-        for (int i = 0; i < kinds.length; i++) {
-            int rowY = PALETTE_TOP + i * (PALETTE_ROW_HEIGHT + PALETTE_ROW_GAP)
-                    - (int) Math.round(this.paletteScroll);
-            if (mouseY >= rowY && mouseY < rowY + PALETTE_ROW_HEIGHT) {
-                return i;
+        int rowY = viewTop - (int) Math.round(this.paletteScroll);
+        for (int i = 0; i < rows.size(); i++) {
+            PaletteRow row = rows.get(i);
+            int rowHeight = row.height();
+            if (mouseY >= rowY && mouseY < rowY + rowHeight) {
+                return row.kind();
+            }
+            rowY += rowHeight;
+            if (i < rows.size() - 1) {
+                rowY += row.isHeader() ? GROUP_HEADER_GAP : PALETTE_CARD_GAP;
             }
         }
-        return -1;
+        return null;
     }
 
     private boolean isOverScrollbarThumb(double mouseX, double mouseY) {
@@ -660,11 +938,19 @@ public class GraphEditorScreen extends Screen {
         this.panelWidth = (int) clamp(this.panelWidth, MIN_PANEL_WIDTH, max);
     }
 
-    private void updateExitButtonBounds() {
+    private void updatePanelWidgetBounds() {
         if (this.exitButton != null) {
             this.exitButton.setX(this.width - this.panelWidth + 15);
             this.exitButton.setY(this.height - 32);
             this.exitButton.setWidth(this.panelWidth - 30);
+            this.exitButton.setHeight(20);
+        }
+        if (this.searchBox != null) {
+            this.searchBox.setX(this.panelLeft() + PANEL_PADDING + 5);
+            this.searchBox.setY(SEARCH_Y + (SEARCH_HEIGHT - 8) / 2);
+            this.searchBox.setWidth(Math.max(20, this.panelWidth - 2 * PANEL_PADDING - 10));
+            this.searchBox.setHeight(8);
+            this.searchBox.setHitPadding(5, (SEARCH_HEIGHT - 8) / 2);
         }
     }
 
@@ -785,7 +1071,7 @@ public class GraphEditorScreen extends Screen {
             double maxScroll = this.paletteMaxScroll();
             if (scrollY != 0 && maxScroll > 0) {
                 this.paletteScroll = clamp(
-                        this.paletteScroll - scrollY * (PALETTE_ROW_HEIGHT + PALETTE_ROW_GAP), 0.0, maxScroll);
+                        this.paletteScroll - scrollY * (PALETTE_CARD_HEIGHT + PALETTE_CARD_GAP), 0.0, maxScroll);
             }
             return true;
         }
@@ -845,6 +1131,7 @@ public class GraphEditorScreen extends Screen {
                 if (this.dispatchInlineClick(mouseX, mouseY, button)) {
                     return true;
                 }
+                this.clearSearchFocus();
                 if (this.zoom >= PIN_LOD_ZOOM) {
                     PinRef outputPin = this.findOutputPinAt(mouseX, mouseY);
                     if (outputPin != null) {
@@ -881,9 +1168,11 @@ public class GraphEditorScreen extends Screen {
                     this.scrollbarGrabOffset = mouseY - this.scrollbarThumbY;
                     return true;
                 }
-                int row = this.paletteRowAt(mouseX, mouseY);
-                if (row >= 0) {
-                    this.paletteDragKind = PALETTE_KINDS[row];
+                GraphNodeKind kind = this.paletteKindAt(mouseX, mouseY);
+                if (kind != null) {
+                    this.clearInlineFocus();
+                    this.clearSearchFocus();
+                    this.paletteDragKind = kind;
                     this.paletteDragMoved = false;
                     this.palettePressX = mouseX;
                     this.palettePressY = mouseY;
@@ -911,7 +1200,7 @@ public class GraphEditorScreen extends Screen {
             int maxWidth = Math.max(MIN_PANEL_WIDTH,
                     Math.min(MAX_PANEL_WIDTH, this.width - MIN_CANVAS_WIDTH));
             this.panelWidth = (int) clamp(this.width - mouseX, MIN_PANEL_WIDTH, maxWidth);
-            this.updateExitButtonBounds();
+            this.updatePanelWidgetBounds();
             this.clampPaletteScroll();
             return true;
         }
@@ -1022,7 +1311,7 @@ public class GraphEditorScreen extends Screen {
             }
             return true;
         }
-        if (this.inlineFocused != null) {
+        if (this.inlineFocused != null && this.getFocused() == this.inlineFocused) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 this.setFocused(null);
                 this.inlineFocused = null;
@@ -1038,7 +1327,7 @@ public class GraphEditorScreen extends Screen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        if (this.inlineFocused != null) {
+        if (this.inlineFocused != null && this.getFocused() == this.inlineFocused) {
             return this.inlineFocused.charTyped(codePoint, modifiers);
         }
         return super.charTyped(codePoint, modifiers);
@@ -1202,6 +1491,21 @@ public class GraphEditorScreen extends Screen {
         this.inlineLabels.clear();
     }
 
+    private void clearInlineFocus() {
+        if (this.inlineFocused != null) {
+            if (this.getFocused() == this.inlineFocused) {
+                this.setFocused(null);
+            }
+            this.inlineFocused = null;
+        }
+    }
+
+    private void clearSearchFocus() {
+        if (this.searchBox != null && this.getFocused() == this.searchBox) {
+            this.setFocused(null);
+        }
+    }
+
     private void rebuildInlineWidgets() {
         this.clearInlineWidgets();
         GraphViewNode node = this.selectedNode;
@@ -1216,7 +1520,7 @@ public class GraphEditorScreen extends Screen {
             case SAY -> {
                 this.addInlineField(Component.translatable("envoys.setting.chat.message_label"),
                         this.textField(data.param("text", ""), text -> data.params.put("text", text), 256));
-                this.addInlineCheckbox(Component.translatable("envoys.setting.chat.global"),
+                this.addInlineToggle(Component.translatable("envoys.setting.chat.global"),
                         data.boolParam("global", false),
                         value -> data.params.put("global", Boolean.toString(value)));
             }
@@ -1269,7 +1573,7 @@ public class GraphEditorScreen extends Screen {
             case SAVE_POINT -> {
                 this.addInlineField(Component.translatable("envoys.setting.save_point.name"),
                         this.nameField(data.param("name", "checkpoint")));
-                this.addInlineCheckbox(Component.translatable("envoys.gui.graph.node_dialog.exit"),
+                this.addInlineToggle(Component.translatable("envoys.gui.graph.node_dialog.exit"),
                         data.boolParam("exit", false),
                         value -> data.params.put("exit", Boolean.toString(value)));
                 EditBox cpBox = this.textField(data.param("cp", ""), text -> data.params.put("cp", text), 64);
@@ -1299,7 +1603,7 @@ public class GraphEditorScreen extends Screen {
     }
 
     private int inlineWidgetX() {
-        return 84;
+        return 92;
     }
 
     private int inlineWidgetWidth(boolean trailing) {
@@ -1321,14 +1625,16 @@ public class GraphEditorScreen extends Screen {
             return;
         }
         if (label != null) {
-            this.addInlineLabel(label, NODE_PADDING, y + 6, 0xC0C0C0);
+            int labelMax = Math.max(10, this.inlineWidgetX() - 6 - NODE_PADDING);
+            this.addInlineLabel(Component.literal(this.trimToWidth(label.getString(), labelMax)),
+                    NODE_PADDING, y + 6, 0xC0C0C0);
         }
         int right = node.width - NODE_PADDING;
         int trailingWidth = trailing == null ? 0 : NODE_CONTROL_SIZE;
-        box.setX(this.inlineWidgetX());
-        box.setY(y);
-        box.setHeight(18);
-        box.setWidth(this.inlineWidgetWidth(trailing != null));
+        box.setX(this.inlineWidgetX() + FIELD_INSET_X);
+        box.setY(y + FIELD_INSET_Y);
+        box.setHeight(8);
+        box.setWidth(Math.max(8, this.inlineWidgetWidth(trailing != null) - 2 * FIELD_INSET_X));
         this.addInlineWidget(box);
         if (trailing != null) {
             trailing.setX(right - trailingWidth);
@@ -1343,19 +1649,38 @@ public class GraphEditorScreen extends Screen {
         this.addInlineRowWidgets(label, box, null);
     }
 
-    private void addInlineCheckbox(Component label, boolean selected, Consumer<Boolean> responder) {
+    private void addInlineWideRow(EditBox box, Button trailing) {
+        int y = this.nextInlineRowTop();
         GraphViewNode node = this.selectedNode;
         if (node == null) {
             return;
         }
-        int y = this.nextInlineRowTop();
-        Checkbox checkbox = Checkbox.builder(label, this.font)
-                .pos(this.inlineWidgetX(), y)
-                .maxWidth(this.inlineWidgetWidth(false))
-                .selected(selected)
-                .onValueChange((widget, value) -> responder.accept(value))
-                .build();
-        this.addInlineWidget(checkbox);
+        int right = node.width - NODE_PADDING;
+        int trailingWidth = trailing == null ? 0 : NODE_CONTROL_SIZE;
+        int frameWidth = Math.max(8, node.width - 2 * NODE_PADDING - trailingWidth - 4);
+        box.setX(NODE_PADDING + FIELD_INSET_X);
+        box.setY(y + FIELD_INSET_Y);
+        box.setHeight(8);
+        box.setWidth(Math.max(8, frameWidth - 2 * FIELD_INSET_X));
+        this.addInlineWidget(box);
+        if (trailing != null) {
+            trailing.setX(right - trailingWidth);
+            trailing.setY(y);
+            trailing.setWidth(trailingWidth);
+            trailing.setHeight(18);
+            this.addInlineWidget(trailing);
+        }
+    }
+
+    private void addInlineToggle(Component label, boolean value, Consumer<Boolean> responder) {
+        Component text = Component.empty().append(label).append(": ")
+                .append(Component.translatable(value ? "envoys.gui.graph.toggle.on" : "envoys.gui.graph.toggle.off"));
+        int accent = value ? COLOR_SUCCESS : 0xFF555555;
+        GraphFlatButton toggle = this.flatButton(0, 0, 100, 18, text, accent, () -> {
+            responder.accept(!value);
+            this.rebuildInlineWidgets();
+        });
+        this.addInlineFullWidthButton(toggle);
     }
 
     private void addInlineInfo(Component text) {
@@ -1376,8 +1701,17 @@ public class GraphEditorScreen extends Screen {
         this.addInlineWidget(button);
     }
 
-    private EditBox textField(String value, Consumer<String> responder, int maxLength) {
-        EditBox box = new EditBox(this.font, 0, 0, this.inlineWidgetWidth(false), 18, Component.empty());
+    private GraphFlatButton flatButton(int x, int y, int width, int height, Component label, int accent,
+                                       Runnable action) {
+        return new GraphFlatButton(x, y, width, height, label, accent, button -> action.run());
+    }
+
+    private GraphEditBox textField(String value, Consumer<String> responder, int maxLength) {
+        GraphEditBox box = new GraphEditBox(this.font, 0, 0,
+                Math.max(8, this.inlineWidgetWidth(false) - 2 * FIELD_INSET_X), 8, Component.empty());
+        box.setBordered(false);
+        box.setTextColor(COLOR_TEXT);
+        box.setHitPadding(FIELD_INSET_X, FIELD_INSET_Y);
         box.setMaxLength(maxLength);
         box.setValue(value == null ? "" : value);
         box.setResponder(responder);
@@ -1405,11 +1739,12 @@ public class GraphEditorScreen extends Screen {
         Component label = Component.translatable("envoys.setting.lookat.mode",
                 Component.translatable("coords".equals(data.param("mode", "player"))
                         ? "envoys.setting.lookat.mode_coords" : "envoys.setting.lookat.mode_player"));
-        Button modeButton = Button.builder(label, button -> {
-            boolean coords = "coords".equals(data.param("mode", "player"));
-            data.params.put("mode", coords ? "player" : "coords");
-            this.rebuildInlineWidgets();
-        }).bounds(this.inlineWidgetX(), y, this.inlineWidgetWidth(false), 18).build();
+        GraphFlatButton modeButton = this.flatButton(this.inlineWidgetX(), y, this.inlineWidgetWidth(false), 18,
+                label, COLOR_FOCUS, () -> {
+                    boolean coords = "coords".equals(data.param("mode", "player"));
+                    data.params.put("mode", coords ? "player" : "coords");
+                    this.rebuildInlineWidgets();
+                });
         this.addInlineWidget(modeButton);
     }
 
@@ -1438,12 +1773,12 @@ public class GraphEditorScreen extends Screen {
                 current.set(index, text);
                 data.params.put("commands", String.join("\n", current));
             }, 256);
-            Button remove = Button.builder(Component.literal("×"), button -> this.removeCommand(index))
-                    .bounds(0, 0, NODE_CONTROL_SIZE, 18).build();
-            this.addInlineRowWidgets(null, box, remove);
+            GraphFlatButton remove = this.flatButton(0, 0, NODE_CONTROL_SIZE, 18, Component.literal("×"),
+                    COLOR_DANGER, () -> this.removeCommand(index));
+            this.addInlineWideRow(box, remove);
         }
-        Button add = Button.builder(Component.translatable("envoys.setting.command.add_command"),
-                button -> this.addCommand()).bounds(0, 0, this.inlineWidgetWidth(false), 18).build();
+        GraphFlatButton add = this.flatButton(0, 0, this.inlineWidgetWidth(false), 18,
+                Component.translatable("envoys.setting.command.add_command"), COLOR_FOCUS, this::addCommand);
         this.addInlineFullWidthButton(add);
     }
 
@@ -1482,13 +1817,14 @@ public class GraphEditorScreen extends Screen {
                     data.options.get(index).label = text;
                 }
             }, 64);
-            Button remove = Button.builder(Component.literal("×"), button -> this.removeOption(index))
-                    .bounds(0, 0, NODE_CONTROL_SIZE, 18).build();
+            GraphFlatButton remove = this.flatButton(0, 0, NODE_CONTROL_SIZE, 18, Component.literal("×"),
+                    COLOR_DANGER, () -> this.removeOption(index));
             this.addInlineRowWidgets(Component.translatable("envoys.setting.branch.option_n", index + 1),
                     box, remove);
         }
-        Button add = Button.builder(Component.translatable("envoys.setting.dialog.add_option"),
-                button -> this.addOption(dialogue)).bounds(0, 0, this.inlineWidgetWidth(false), 18).build();
+        GraphFlatButton add = this.flatButton(0, 0, this.inlineWidgetWidth(false), 18,
+                Component.translatable("envoys.setting.dialog.add_option"), COLOR_SUCCESS,
+                () -> this.addOption(dialogue));
         add.active = data.options.size() < max;
         this.addInlineFullWidthButton(add);
     }
@@ -1546,16 +1882,17 @@ public class GraphEditorScreen extends Screen {
             Component header = Component.translatable("envoys.gui.graph.node_dialog.trade_n", index + 1)
                     .copy().append(Component.literal(expanded ? " ▾" : " ▸"));
             int headerWidth = node.width - this.inlineWidgetX() - NODE_PADDING - NODE_CONTROL_SIZE - 4;
-            Button toggle = Button.builder(header, button -> {
-                if (!this.expandedTradeOffers.remove(index)) {
-                    this.expandedTradeOffers.add(index);
-                }
-                this.rebuildInlineWidgets();
-            }).bounds(this.inlineWidgetX(), headerY, Math.max(40, headerWidth), 18).build();
+            GraphFlatButton toggle = this.flatButton(this.inlineWidgetX(), headerY, Math.max(40, headerWidth), 18,
+                    header, COLOR_FOCUS, () -> {
+                        if (!this.expandedTradeOffers.remove(index)) {
+                            this.expandedTradeOffers.add(index);
+                        }
+                        this.rebuildInlineWidgets();
+                    });
             this.addInlineWidget(toggle);
 
-            Button remove = Button.builder(Component.literal("×"), button -> this.removeOffer(index))
-                    .bounds(node.width - NODE_PADDING - NODE_CONTROL_SIZE, headerY, NODE_CONTROL_SIZE, 18).build();
+            GraphFlatButton remove = this.flatButton(node.width - NODE_PADDING - NODE_CONTROL_SIZE, headerY,
+                    NODE_CONTROL_SIZE, 18, Component.literal("×"), COLOR_DANGER, () -> this.removeOffer(index));
             this.addInlineWidget(remove);
 
             if (!expanded) {
@@ -1593,8 +1930,8 @@ public class GraphEditorScreen extends Screen {
                     this.intField(Integer.toString(offer.requiredLevel),
                             text -> offer.requiredLevel = parseInt(text, offer.requiredLevel)));
         }
-        Button add = Button.builder(Component.translatable("envoys.gui.common.add"), button -> this.addOffer())
-                .bounds(0, 0, this.inlineWidgetWidth(false), 18).build();
+        GraphFlatButton add = this.flatButton(0, 0, this.inlineWidgetWidth(false), 18,
+                Component.translatable("envoys.gui.common.add"), COLOR_SUCCESS, this::addOffer);
         this.addInlineFullWidthButton(add);
     }
 
@@ -1874,6 +2211,52 @@ public class GraphEditorScreen extends Screen {
         return Math.max(min, Math.min(max, value));
     }
 
+    class GraphFlatButton extends Button {
+
+        private final int accent;
+
+        GraphFlatButton(int x, int y, int width, int height, Component message, int accent,
+                        Button.OnPress onPress) {
+            super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
+            this.accent = accent;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+            boolean hover = this.active && this.isHoveredOrFocused();
+            int background = hover ? blend(COLOR_CARD_BG, this.accent, 0.18f) : COLOR_CONTROL_BG;
+            int border = hover ? this.accent : COLOR_CONTROL_BORDER;
+            fillPanelBox(guiGraphics, this.getX(), this.getY(), this.getWidth(), this.getHeight(),
+                    3, background, border);
+            int color = this.active ? (hover ? 0xFFFFFFFF : 0xFFDADADA) : 0xFF777777;
+            this.renderString(guiGraphics, Minecraft.getInstance().font, color);
+        }
+    }
+
+    class GraphEditBox extends EditBox {
+
+        private int hitPadX;
+        private int hitPadY;
+
+        GraphEditBox(Font font, int x, int y, int width, int height, Component message) {
+            super(font, x, y, width, height, message);
+        }
+
+        void setHitPadding(int x, int y) {
+            this.hitPadX = Math.max(0, x);
+            this.hitPadY = Math.max(0, y);
+        }
+
+        @Override
+        public boolean isMouseOver(double mouseX, double mouseY) {
+            return this.active && this.visible
+                    && mouseX >= this.getX() - this.hitPadX
+                    && mouseX <= this.getX() + this.getWidth() + this.hitPadX
+                    && mouseY >= this.getY() - this.hitPadY
+                    && mouseY <= this.getY() + this.getHeight() + this.hitPadY;
+        }
+    }
+
     private record PinRef(GraphViewNode node, int pin) {
     }
 
@@ -1883,8 +2266,8 @@ public class GraphEditorScreen extends Screen {
     private record Curve(double x1, double y1, double c1x, double c1y, double c2x, double c2y,
                          double x2, double y2) {
 
-        static Curve between(double x1, double y1, double x2, double y2) {
-            double dx = Math.max(36.0, Math.abs(x2 - x1) * 0.5);
+        static Curve between(double x1, double y1, double x2, double y2, double controlOffset) {
+            double dx = Math.max(controlOffset, Math.abs(x2 - x1) * 0.5);
             return new Curve(x1, y1, x1 + dx, y1, x2 - dx, y2, x2, y2);
         }
 
